@@ -1,5 +1,7 @@
 # Manufacturing AI Assistant
 
+製造データ分析AIアシスタント
+
 Manufacturing AI Assistant is a chatbot for the shop floor. Users ask questions in plain English, such as *"OEE of STAR-02 on 23 June 2026"* or *"Shift wise production of HMC -2 yesterday"*, and get answers built from DigiFAC's machine data.
 
 DigiFAC is the source of truth. The numbers are calculated with the same rules as DigiFAC's report screens, so the chatbot and DigiFAC show the same values. The language model only understands the question and words the answer. It cannot query the database, write SQL or change any number.
