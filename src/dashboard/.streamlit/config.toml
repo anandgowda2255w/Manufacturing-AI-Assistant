@@ -1,0 +1,15 @@
+# Copy of src/.streamlit/config.toml: Streamlit reads .streamlit/ from the folder it is started in, so
+# this applies when the app is started from src/dashboard (python -m streamlit run app.py). Keep both in step.
+[theme]
+base = "dark"
+primaryColor = "#8ab7ff"
+backgroundColor = "#0b1019"
+secondaryBackgroundColor = "#172231"
+textColor = "#e9eff7"
+font = "sans serif"
+
+[server]
+# Keep a disconnected browser session (e.g. a background tab whose connection the browser dropped) for 15 minutes,
+# the same as the sign-in idle limit (COSMOS_SESSION_IDLE_MINUTES). Streamlit's default of 120 s discarded the
+# signed-in session after two minutes in another tab. Keep in step with dashboard/.streamlit/config.toml.
+disconnectedSessionTTL = 900

@@ -1,0 +1,10 @@
+scenario_id,category,metric,digifac_value,digifac_source,explanation,approved
+S1-production-day,production,part_count,,"DigiFAC Production screen (api/PartCount) / report path - state which",,
+S1-production-day,oee,availability_pct,,"DigiFAC Daily OEE/Utilization report (api/DailyOeeUtil)",,
+S1-production-day,oee,performance_pct,,,,
+S1-production-day,oee,quality_pct,,,,
+S1-production-day,oee,oee_pct,,,,
+S1-production-day,oee,utilisation_pct,,,,
+S1-production-day,downtime,total_downtime_seconds,,"DigiFAC downtime report",,
+S1-production-day,alarms,alarm_count,,"DigiFAC alarm report",,
+S1-production-day,setup,actual_setup_seconds,,"DigiFAC setup report - only machines whose data supports it",,

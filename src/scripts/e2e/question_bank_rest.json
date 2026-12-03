@@ -1,0 +1,232 @@
+[
+ {
+  "id": "C05",
+  "question": "Which machine performs better overall, based on available metrics?"
+ },
+ {
+  "id": "C06",
+  "question": "Compare OEE components across all three machines."
+ },
+ {
+  "id": "C07",
+  "question": "Which machine has the lowest rejection rate?"
+ },
+ {
+  "id": "C08",
+  "question": "Which machine has the longest downtime?"
+ },
+ {
+  "id": "C09",
+  "question": "Compare setup time across all three machines."
+ },
+ {
+  "id": "C10",
+  "question": "Give me a complete manufacturing performance comparison of HMC-2, VC-38, and VTL-4."
+ },
+ {
+  "id": "N01",
+  "question": "How many parts did HMC-2 make?"
+ },
+ {
+  "id": "N02",
+  "question": "What's the total output of HMC-2?"
+ },
+ {
+  "id": "N03",
+  "question": "Give me the overall production quantity of HMC-2."
+ },
+ {
+  "id": "N04",
+  "question": "How productive has VC-38 been?"
+ },
+ {
+  "id": "N05",
+  "question": "How efficiently is VTL-4 operating?"
+ },
+ {
+  "id": "N06",
+  "question": "Is HMC-2 losing too much time?"
+ },
+ {
+  "id": "N07",
+  "question": "What is causing production losses on VC-38?"
+ },
+ {
+  "id": "N08",
+  "question": "Give me a manufacturing performance summary for VTL-4."
+ },
+ {
+  "id": "N09",
+  "question": "Which of these machines needs the most attention?"
+ },
+ {
+  "id": "N10",
+  "question": "Identify the major performance issues across HMC-2, VC-38, and VTL-4."
+ },
+ {
+  "id": "T01",
+  "question": "Show total production for the complete available dataset on HMC-2."
+ },
+ {
+  "id": "T02",
+  "question": "Show all available production records for VC-38."
+ },
+ {
+  "id": "T03",
+  "question": "Calculate OEE since the beginning of available records for VTL-4."
+ },
+ {
+  "id": "T04",
+  "question": "Show total downtime throughout the available history for HMC-2."
+ },
+ {
+  "id": "T05",
+  "question": "Compare HMC-2 and VC-38 for all available records."
+ },
+ {
+  "id": "T06",
+  "question": "Show rejection history for the complete available dataset on VTL-4."
+ },
+ {
+  "id": "T07",
+  "question": "Show all available alarm records for HMC-2."
+ },
+ {
+  "id": "T11",
+  "question": "Show all available production since records began for VC-38."
+ },
+ {
+  "id": "T12",
+  "question": "Give me overall manufacturing statistics for these three machines."
+ },
+ {
+  "id": "T14",
+  "question": "Show all available records before 1 October 2026."
+ },
+ {
+  "id": "T15",
+  "question": "Compare the entire available history of HMC-2 with the entire available history of VC-38, and explain any coverage differences."
+ },
+ {
+  "id": "X01",
+  "question": "Show production for a machine called UNKNOWN-MACHINE."
+ },
+ {
+  "id": "X02",
+  "question": "Show OEE for HMC-2 on 1 January 2027."
+ },
+ {
+  "id": "X03",
+  "question": "Compare HMC-2 with UNKNOWN-MACHINE."
+ },
+ {
+  "id": "X04",
+  "question": "Show downtime for HMC-2 for a period with no records."
+ },
+ {
+  "id": "X05",
+  "question": "Show production for 30 February 2026."
+ },
+ {
+  "id": "X06",
+  "question": "Compare HMC-2 and VC-38 where one machine has missing records."
+ },
+ {
+  "id": "X07",
+  "question": "Show production from 28 October 2026 to 23 September 2026."
+ },
+ {
+  "id": "X09",
+  "question": "Show OEE for a period where production count is zero."
+ },
+ {
+  "id": "CA1",
+  "question": "What is the total production of HMC-2?",
+  "conversation": "CA"
+ },
+ {
+  "id": "CA2",
+  "question": "Show it by day.",
+  "conversation": "CA"
+ },
+ {
+  "id": "CA3",
+  "question": "Now compare it with VC-38.",
+  "conversation": "CA"
+ },
+ {
+  "id": "CB1",
+  "question": "What is the OEE of HMC-2?",
+  "conversation": "CB"
+ },
+ {
+  "id": "CB2",
+  "question": "Break it down into availability, performance, and quality.",
+  "conversation": "CB"
+ },
+ {
+  "id": "CB3",
+  "question": "Which component is lowest?",
+  "conversation": "CB"
+ },
+ {
+  "id": "CB4",
+  "question": "Compare that component with VTL-4.",
+  "conversation": "CB"
+ },
+ {
+  "id": "CC1",
+  "question": "Show production by shift for VC-38.",
+  "conversation": "CC"
+ },
+ {
+  "id": "CC2",
+  "question": "Which shift produced the most?",
+  "conversation": "CC"
+ },
+ {
+  "id": "CC3",
+  "question": "Show its OEE.",
+  "conversation": "CC"
+ },
+ {
+  "id": "CC4",
+  "question": "Compare all shifts for HMC-2.",
+  "conversation": "CC"
+ },
+ {
+  "id": "CD1",
+  "question": "Show downtime for VTL-4.",
+  "conversation": "CD"
+ },
+ {
+  "id": "CD2",
+  "question": "Break it down by reason.",
+  "conversation": "CD"
+ },
+ {
+  "id": "CD3",
+  "question": "Which reason contributed the most?",
+  "conversation": "CD"
+ },
+ {
+  "id": "CD4",
+  "question": "Compare that reason with HMC-2.",
+  "conversation": "CD"
+ },
+ {
+  "id": "CE1",
+  "question": "Show production of HMC-2.",
+  "conversation": "CE"
+ },
+ {
+  "id": "CE2",
+  "question": "Show OEE of VC-38.",
+  "conversation": "CE"
+ },
+ {
+  "id": "CE3",
+  "question": "Show downtime for VTL-4.",
+  "conversation": "CE"
+ }
+]

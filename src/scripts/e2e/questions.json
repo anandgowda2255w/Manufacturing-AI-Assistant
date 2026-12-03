@@ -1,0 +1,220 @@
+[
+ {
+  "id": "P01",
+  "question": "What was the total production of HMC-2 in March 2025?"
+ },
+ {
+  "id": "P02",
+  "question": "Show total production for HMC-2 for the complete available dataset."
+ },
+ {
+  "id": "P03",
+  "question": "Show daily production for VC-9 from 2025-03-01 to 2025-03-10."
+ },
+ {
+  "id": "P04",
+  "question": "Which shift has the highest production on HMC-2 in March 2025?"
+ },
+ {
+  "id": "P05",
+  "question": "Compare production of HMC-2, STAR-02 and VC-9 for February 2025."
+ },
+ {
+  "id": "P06",
+  "question": "Which machine produced the most parts in 2024?"
+ },
+ {
+  "id": "O01",
+  "question": "What is the OEE of HMC-2 for March 2025?"
+ },
+ {
+  "id": "O02",
+  "question": "Show availability, performance and quality for VC-9 in January 2025."
+ },
+ {
+  "id": "O03",
+  "question": "What is the overall OEE of STAR-02 for the complete dataset?"
+ },
+ {
+  "id": "O04",
+  "question": "Why is OEE low on HMC-2 in March 2025?"
+ },
+ {
+  "id": "D01",
+  "question": "How much downtime did HMC-2 have in March 2025?"
+ },
+ {
+  "id": "D02",
+  "question": "Show downtime by reason for VC-9 for the complete available history."
+ },
+ {
+  "id": "D03",
+  "question": "Which machine had the most downtime in 2025?"
+ },
+ {
+  "id": "S01",
+  "question": "How much setup time and how many setup events did HMC-2 have in March 2025?"
+ },
+ {
+  "id": "S02",
+  "question": "What was the total setup duration for STAR-02 across the complete dataset?"
+ },
+ {
+  "id": "A01",
+  "question": "How many alarms did HMC-2 have in March 2025?"
+ },
+ {
+  "id": "A02",
+  "question": "Which machine had the highest alarm notifications in 2025?"
+ },
+ {
+  "id": "A03",
+  "question": "What are the most frequent alarm codes on VC-9 for the complete history?"
+ },
+ {
+  "id": "R01",
+  "question": "How many parts were rejected on HMC-2 over the complete dataset?"
+ },
+ {
+  "id": "R02",
+  "question": "Show rejection by reason for all machines for the complete available history."
+ },
+ {
+  "id": "E01",
+  "question": "Show production orders for VC-38."
+ },
+ {
+  "id": "E02",
+  "question": "Show planned versus actual quantities for production tasks on HMC-2."
+ },
+ {
+  "id": "N01",
+  "question": "What is causing production losses on HMC-2 in March 2025?"
+ },
+ {
+  "id": "N02",
+  "question": "Show me complete manufacturing performance for VC-9 in February 2025."
+ },
+ {
+  "id": "N03",
+  "question": "Which shift performs best on VC-9 in January 2025?"
+ },
+ {
+  "id": "X01",
+  "question": "Show VC-38 alarms for the complete dataset."
+ },
+ {
+  "id": "X02",
+  "question": "What is the production of HMC-2 on 2030-01-01?"
+ },
+ {
+  "id": "X03",
+  "question": "Show production for machine XYZ-999 in March 2025."
+ },
+ {
+  "id": "M01",
+  "conversation": "mt1",
+  "question": "Show HMC-2 production for March 2025."
+ },
+ {
+  "id": "M02",
+  "conversation": "mt1",
+  "question": "Show VC-9 OEE for March 2025."
+ },
+ {
+  "id": "M03",
+  "conversation": "mt1",
+  "question": "Show STAR-02 downtime for March 2025."
+ },
+ {
+  "id": "M04",
+  "conversation": "mt2",
+  "question": "Show production of HMC-2 for October 2025."
+ },
+ {
+  "id": "M05",
+  "conversation": "mt2",
+  "question": "Show production for September 2025."
+ },
+ {
+  "id": "M06",
+  "conversation": "mt2",
+  "question": "Compare both periods."
+ },
+ {
+  "id": "M07",
+  "conversation": "mt2",
+  "question": "Show complete available history."
+ },
+ {
+  "id": "V01",
+  "question": "How many parts did STAR-02 make in November 2024?"
+ },
+ {
+  "id": "V02",
+  "question": "SR-32 OEE for November 2024"
+ },
+ {
+  "id": "V03",
+  "question": "What was the idle time of VC-9 last March (2025)?"
+ },
+ {
+  "id": "V04",
+  "question": "Give me the downtime breakdown of STAR-02 between 2024-11-01 and 2024-11-15."
+ },
+ {
+  "id": "V05",
+  "question": "Which machine had the highest alarm notifications in March 2025?"
+ },
+ {
+  "id": "V06",
+  "question": "Rank machines by downtime for February 2025."
+ },
+ {
+  "id": "V07",
+  "question": "Total downtime of HMC-2 for the complete dataset."
+ },
+ {
+  "id": "V08",
+  "question": "Why was STAR-02 performance low in November 2024?"
+ },
+ {
+  "id": "V09",
+  "question": "How long was HMC-2 in setup during January 2025 and how many setups were there?"
+ },
+ {
+  "id": "V10",
+  "question": "Show the alarm history of STAR-02 for 2024-11-05."
+ },
+ {
+  "id": "V11",
+  "question": "Show production of VTL-4 for March 2025."
+ },
+ {
+  "id": "V12",
+  "question": "Rejected quantity by reason for HMC-2 across all available history."
+ },
+ {
+  "id": "V13",
+  "question": "Show HMC-2 production for the day 2025-03-11."
+ },
+ {
+  "id": "V14",
+  "question": "Compare downtime of HMC-2 and STAR-02 for March 2025."
+ },
+ {
+  "id": "V15",
+  "conversation": "mt3",
+  "question": "What is the OEE of STAR-02 for November 2024?"
+ },
+ {
+  "id": "V16",
+  "conversation": "mt3",
+  "question": "And for December 2024?"
+ },
+ {
+  "id": "V17",
+  "conversation": "mt3",
+  "question": "Compare both periods."
+ }
+]
