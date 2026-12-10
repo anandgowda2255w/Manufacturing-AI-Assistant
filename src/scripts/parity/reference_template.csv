@@ -1,0 +1,10 @@
+scenario_id,category,metric,factory_data_value,factory_data_source,explanation,approved
+S1-production-day,production,part_count,,"FactoryDB Production screen (api/PartCount) / report path - state which",,
+S1-production-day,oee,availability_pct,,"FactoryDB Daily OEE/Utilization report (api/DailyOeeUtil)",,
+S1-production-day,oee,performance_pct,,,,
+S1-production-day,oee,quality_pct,,,,
+S1-production-day,oee,oee_pct,,,,
+S1-production-day,oee,utilisation_pct,,,,
+S1-production-day,downtime,total_downtime_seconds,,"FactoryDB downtime report",,
+S1-production-day,alarms,alarm_count,,"FactoryDB alarm report",,
+S1-production-day,setup,actual_setup_seconds,,"FactoryDB setup report - only machines whose data supports it",,

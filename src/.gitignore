@@ -1,0 +1,19 @@
+# Secrets / local environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local/runtime data
+*.log
+
+# Generated database (see README - built locally via database/create_db.py
+# + insert_data.py, never shipped/committed)
+database/*.db
+
