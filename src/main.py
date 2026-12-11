@@ -71,6 +71,7 @@ def issue_token(body: TokenRequest, request: Request):
     from backend.login_guard import LoginLocked, login
     cid = request.headers.get("X-Correlation-ID", "")
     cid = cid if security._CORRELATION_RE.match(cid or "") else security.uuid.uuid4().hex
+    request.state.correlation_id = cid
     client = request.client.host if request.client else None
     try:
         user = login(body.username, body.password, channel="rest", client=client, correlation_id=cid)
