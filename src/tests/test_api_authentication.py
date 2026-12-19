@@ -122,6 +122,8 @@ def test_login_issues_a_working_token_and_never_says_which_part_was_wrong(monkey
     assert oee("_FACTORY00001D01M13", {"Authorization": f"Bearer {r.json()['access_token']}"}).status_code == 200
     wrong_pw = client.post("/auth/token", json={"username": u["username"], "password": "nope"})
     wrong_user = client.post("/auth/token", json={"username": "no_such_user_xyz", "password": "nope"})
+    assert r.headers["X-Correlation-ID"]
+    assert wrong_pw.headers["X-Correlation-ID"] != r.headers["X-Correlation-ID"]
     assert wrong_pw.status_code == wrong_user.status_code == 401 and wrong_pw.json() == wrong_user.json()
 
 
