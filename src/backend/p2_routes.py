@@ -162,6 +162,8 @@ def production_orders(body: OrderRequest, principal: Principal = Depends(require
         raise HTTPException(status_code=422, detail="Provide both start_date and end_date.")
     if body.start_date and body.date_basis is None:
         raise HTTPException(status_code=422, detail="Choose date_basis: planned_date, execution_start, or execution_finish.")
+    if body.start_date:
+        _period(body.start_date, body.end_date)      # the same order and length rules as every other route
     if body.date_basis == "order_created":
         raise HTTPException(status_code=422,
                             detail="FactoryDB does not expose a verified ERP order-creation date; import/closure times cannot substitute.")
@@ -189,6 +191,8 @@ def production_output(body: ProductionOutputRequest, principal: Principal = Depe
         raise HTTPException(status_code=422, detail="Provide both start_date and end_date.")
     if body.start_date and body.date_basis is None:
         raise HTTPException(status_code=422, detail="Choose date_basis: planned_date, execution_start, or execution_finish.")
+    if body.start_date:
+        _period(body.start_date, body.end_date)      # the same order and length rules as every other route
     return _safe_call(lambda: get_service().production_output(
         machine_ids=mids, start_date=body.start_date.isoformat() if body.start_date else None,
         end_date=body.end_date.isoformat() if body.end_date else None, date_basis=body.date_basis,

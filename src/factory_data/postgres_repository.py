@@ -1442,7 +1442,9 @@ class PostgresRepository:
         t0, t1 = self._sec(w.start), self._sec(w.end)
         stats = self._q(f"SELECT count(*) FROM {table} WHERE machineid = %s AND timestamp1 BETWEEN %s AND %s",
                         (m.machine_id, t0, t1))[0][0]
-        if m.history_type == 1:
+        if not stats:                                           # nothing recorded: no data, not a failed read
+            rows = []
+        elif m.history_type == 1:
             rows = self._alarm_rows_t1(m.machine_id, w)
         else:
             rows = self._q(

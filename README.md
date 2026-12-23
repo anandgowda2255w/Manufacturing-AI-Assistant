@@ -107,7 +107,15 @@ cd src
 python -m pytest -q -n auto
 ```
 
-Tests that need a throw-away PostgreSQL test database are skipped unless one is configured. They never run against the live factory database.
+Tests that need a throw-away PostgreSQL test database are skipped unless one is configured. They never run against the live factory database. To run them, create a database whose name contains `test`, owned by a role that is not a superuser, and run them one at a time:
+
+```powershell
+$env:MFGAI_TEST_PG_DATABASE = "mfgai_test"
+$env:MFGAI_TEST_PG_DSN = "host=127.0.0.1 dbname=mfgai_test user=mfgai_tester password=<PASSWORD>"
+python -m pytest -q tests/factory_data_p2
+```
+
+They drop and recreate their own tables. Set `MFGAI_TEST_PG_ALLOW_ROLE_DDL=1` as well to include the tests that create temporary roles; the role then needs `CREATEROLE`.
 
 ## Guides
 

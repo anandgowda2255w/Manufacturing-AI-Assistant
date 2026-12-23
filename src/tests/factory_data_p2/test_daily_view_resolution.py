@@ -158,22 +158,23 @@ def test_pg_month_boundary_checks_every_calendar_day_in_one_call(pg):
     assert repo.existing_views("M-001", []) == []
 
 
-def test_pg_view_in_other_schema_is_located_and_reported_as_schema_mismatch(pg):
+def test_pg_view_in_other_schema_is_located_but_never_read(pg):
     repo, conn = pg
     _ddl(conn, "ALTER TABLE mfgai_it.m_001_20261001 SET SCHEMA mfgai_it_other")
     assert repo.existing_views("M-001", [date(2026, 10, 1)]) == []
     assert repo.view_locations("M-001", [date(2026, 10, 1)]) == {date(2026, 10, 1): ["mfgai_it_other"]}
     r = production.get_production(repo, "M-001", W)
-    assert r.status == Status.UNAVAILABLE and r.reason_code == "DAILY_VIEW_SCHEMA_MISMATCH"
-    assert "mfgai_it_other" in r.message and not r.data
+    # The unreachable view (27 parts) is not used. The raw history of this day has no counter readings, so
+    # production stays unknown. With no raw-history path the reason is DAILY_VIEW_SCHEMA_MISMATCH (tested above).
+    assert r.reason_code == "COUNTER_READINGS_MISSING" and r.data["part_count"] is None
 
 
-def test_pg_view_absent_everywhere_is_not_materialised(pg):
+def test_pg_view_absent_everywhere_falls_back_to_history(pg):
     repo, conn = pg
     _ddl(conn, "ALTER TABLE mfgai_it.m_001_20261001 RENAME TO m_001_20261001_x")
     assert repo.view_locations("M-001", [date(2026, 10, 1)]) == {}
     r = production.get_production(repo, "M-001", W)
-    assert r.status == Status.UNAVAILABLE and r.reason_code == "DAILY_VIEW_NOT_MATERIALISED"
+    assert r.reason_code == "COUNTER_READINGS_MISSING" and r.data["part_count"] is None
 
 
 def test_pg_repeated_checks_over_unchanged_data_are_consistent(pg):

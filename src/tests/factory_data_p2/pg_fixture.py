@@ -3,12 +3,19 @@
 All rows are authored by the tests, with expected values calculated by hand. This
 is NOT FactoryDB data. The schema contains only the tables/columns that the P2 queries
 read, taken from the FactoryDB source (the real DDL was not supplied). The daily
-"views" are ordinary tables whose names follow FactoryDB's naming rule; FactoryDB's own
-CREATE MATERIALIZED VIEW (which needs TimescaleDB time_bucket) is not exercised.
+"views" are ordinary tables whose names follow FactoryDB's naming rule. When a test removes one,
+the application runs FactoryDB's own view SELECT over machinerealtimehistory; TimescaleDB's
+time_bucket is replaced by an equivalent function for the 15-minute buckets that SELECT uses.
+The ERP tables live in ``public``, the only schema the order queries read.
 """
 import os
-import pytest
+import re
 from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+import factory_data
 
 DSN = os.environ.get("MFGAI_TEST_PG_DSN", "").strip()
 EXPECTED_DATABASE = os.environ.get("MFGAI_TEST_PG_DATABASE", "").strip()
@@ -34,6 +41,18 @@ def connect():
         conn.close()
         raise
 
+
+def accept_test_database():
+    """Let the production connector open the verified test database instead of ``factory``. Returns the undo."""
+    from factory_data import factory
+    connect().close()                                            # skips or refuses unless it really is the test one
+    original, factory.FACTORY_DATABASE = factory.FACTORY_DATABASE, EXPECTED_DATABASE.casefold()
+
+    def undo():
+        factory.FACTORY_DATABASE = original
+    return undo
+
+
 DDL = """
 DROP SCHEMA IF EXISTS mfgai_it CASCADE; CREATE SCHEMA mfgai_it; SET search_path TO mfgai_it;
 CREATE TABLE devicesettings(machineid text PRIMARY KEY, machinename text, groupid int, brandid int,
@@ -53,22 +72,44 @@ CREATE TABLE machinerealtime(machineid text, status text, statusduration interva
   commondowntime text, commondowntimeduration interval, seldowntimetype int, alarmduration interval,
   spindlespeed text, actualfeedrate text, currentpartcount text, targetpartcount text, mainprogramname text,
   spindleoverride text, feedoverride text, productid text, operatorid text);
-CREATE TABLE machinerealtimehistory(timestamp1 timestamp, machineid text, status text, orgstatus text, alarmcode text);
+CREATE TABLE machinerealtimehistory(timestamp1 timestamp, machineid text, status text, orgstatus text, alarmcode text,
+  {history_columns});
+CREATE FUNCTION time_bucket(width interval, ts timestamp) RETURNS timestamp IMMUTABLE LANGUAGE sql
+  AS $$ SELECT date_bin(width, ts, timestamp '2000-01-03') $$;
 CREATE TABLE rejection(rejectionname text, description text);
 CREATE TABLE rejectioncountdb(timestamp1 timestamp, shiftid int, machineid text, mainprogramname text,
   rejectedcount int, rejectionname text, userid text);
 CREATE TABLE shiftsettings(slno int, shiftname text, starttime timestamp, endtime timestamp, totalhours numeric, enable1 boolean);
-CREATE TABLE workcentre(code text, machineid text);
-CREATE TABLE productioninfile(picode serial PRIMARY KEY, sapproductionorder text, sapproductionorderquatity text,
+DROP TABLE IF EXISTS public.productionoutfile, public.productioninfile, public.workcentre;
+CREATE TABLE public.workcentre(code text, machineid text, machinename text);
+CREATE TABLE public.productioninfile(picode serial PRIMARY KEY, sapproductionorder text, sapproductionorderquatity text,
   sapfinishmaterialcode text,
   sapsetuptime text, sapcycletime text, sapmachineno text, sapworkcenterno text, saporderstatus text,
   assigned boolean, closed boolean);
-CREATE TABLE productionoutfile(pocode serial PRIMARY KEY, picode int, sctworkcentercode text, sctstatus int,
+CREATE TABLE public.productionoutfile(pocode serial PRIMARY KEY, picode int, sctworkcentercode text, sctstatus int,
   sctstartexecution timestamp, sctfinishexecution timestamp, sctpartoutputproductionqty numeric,
   sctrejectionqty numeric, sctrejectionreason text, sctoperatorid text, exported boolean);
 CREATE TABLE machinerawdata(machineid text, timestamp1 timestamp, status text, alarmcode text, macro text,
   powerontime text, cuttingtime text, operationtime text, partcounttotal text);
 """
+
+# Every history column FactoryDB's view SELECT reads, beyond the five the tests fill in
+_NUMERIC = {"yieldcoefficient", "resetpartcount", "resetoperation", "resetpowertime", "resetcuttingtime",
+            "clacpowertime", "clacoperationtime", "calccuttingtime", "calcstatusduration", "calcdowntimeduration",
+            "calcalarmduration", "commondowntimeduration"}
+_VIEW_SQL = (Path(factory_data.__file__).parent / "daily_view_query.sql").read_text(encoding="utf-8")
+_COLUMNS = sorted(set(re.findall(r"machinerealtimehistory\.(\w+)", _VIEW_SQL))
+                  - {"timestamp1", "machineid", "status", "orgstatus", "alarmcode"})
+
+
+def _history_column(name):
+    """FactoryDB writes 'NA' for a reading it does not have, never NULL."""
+    if name in _NUMERIC:
+        return f"{name} numeric DEFAULT {1 if name == 'yieldcoefficient' else 0}"
+    return f"{name} text DEFAULT 'NA'"
+
+
+DDL = DDL.replace("{history_columns}", ", ".join(_history_column(c) for c in _COLUMNS))
 
 VIEW_DDL = """CREATE TABLE {name}(machineid text, starttime timestamp, endtime timestamp, status text,
   mainprogramname text, productid text, workorderid text, stdcycletime text, cntstatus bigint,
@@ -135,10 +176,10 @@ def load(conn):
     cur.execute("INSERT INTO shiftsettings VALUES (1,'A',%s,%s,8,true),(2,'B',%s,%s,8,true),(3,'C',%s,%s,8,true),(4,'Off',%s,%s,8,false)",
                 (datetime(2000, 1, 1, 6), datetime(2000, 1, 1, 14), datetime(2000, 1, 1, 14), datetime(2000, 1, 1, 22),
                  datetime(2000, 1, 1, 22), datetime(2000, 1, 1, 6), datetime(2000, 1, 1, 1), datetime(2000, 1, 1, 2)))
-    cur.execute("INSERT INTO workcentre VALUES ('WC1','M-001')")
-    cur.execute("INSERT INTO productioninfile(sapproductionorder,sapproductionorderquatity,sapfinishmaterialcode,sapsetuptime,assigned,closed) VALUES "
+    cur.execute("INSERT INTO public.workcentre VALUES ('WC1','M-001','Lathe 1')")
+    cur.execute("INSERT INTO public.productioninfile(sapproductionorder,sapproductionorderquatity,sapfinishmaterialcode,sapsetuptime,assigned,closed) VALUES "
                 "('100123','200','MAT-1','45',true,false),('100124','50','10','10',false,false)")
-    cur.execute("INSERT INTO productionoutfile(picode,sctworkcentercode,sctstatus,sctstartexecution,sctpartoutputproductionqty,sctrejectionqty,exported) "
+    cur.execute("INSERT INTO public.productionoutfile(picode,sctworkcentercode,sctstatus,sctstartexecution,sctpartoutputproductionqty,sctrejectionqty,exported) "
                 "VALUES (1,'WC1',1,%s,50,2,true)", (t(6, 5),))
     for mid in ("m_001", "m_003"):
         for day, rows in ((1, DAY1_ROWS), (2, DAY2_ROWS)):
@@ -148,6 +189,10 @@ def load(conn):
                 cur.execute(f"INSERT INTO {name} VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,1,'0','0','0',5,3,%s,%s,0,0,0,0,%s,%s,%s)",
                             (mid.upper().replace("_", "-"), r[0], r[0], r[1], r[2], r[3], r[4], r[5], r[6],
                              r[8], r[7], r[9], r[6] * 5, r[10]))
+    # the history behind the day-2 view: a day with a view always has records
+    cur.executemany("INSERT INTO machinerealtimehistory(timestamp1, machineid, status, orgstatus, alarmcode, "
+                    "currentpartcounttotal) VALUES (%s,'M-001','11','11','NA',%s)",
+                    [(t(0, 15, 0, day=2), "5"), (t(0, 15, 5, day=2), "8")])                      # 3 parts, as in the view
     # history for M-001 (current-state tests)
     cur.execute("INSERT INTO machinerealtimehistory VALUES (%s,'M-001','12','13','NA'),(%s,'M-001','11','11','NA')",
                 (t(13, 0), t(13, 30)))

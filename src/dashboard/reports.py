@@ -19,9 +19,12 @@ belong in the exported report either.
 import io
 import logging
 import os
+import signal
+import subprocess
+import sys
 import tempfile
-import threading
 from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 from openpyxl.styles import Font, Alignment, PatternFill
@@ -675,42 +678,44 @@ _log = logging.getLogger("mfgai.reports")
 CHART_TIMEOUT_SECONDS = 30
 
 
+_CHART_WORKER = Path(__file__).with_name("chart_worker.py")
+
+
 def _write_png(fig, path):
-    """fig.write_image with a time limit. kaleido waits for its helper process without one, so a helper that
-    stops responding would freeze the export, and every later export too."""
-    outcome = []
+    """Draw the figure in a separate process with a time limit.
 
-    def draw():
+    kaleido waits for its helper processes without a limit. In a process of its own, a chart that hangs can be ended
+    completely, helpers included, and never holds up another report.
+    """
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    with tempfile.TemporaryFile() as errors:        # not a pipe: a helper that holds it open would block us again
+        worker = subprocess.Popen([sys.executable, str(_CHART_WORKER), path], stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=errors, **options)
         try:
-            fig.write_image(path, format="png", width=1000, height=560, scale=2)
-            outcome.append(None)
-        except Exception as exc:
-            outcome.append(exc)
-
-    worker = threading.Thread(target=draw, name="chart-export", daemon=True)
-    worker.start()
-    worker.join(CHART_TIMEOUT_SECONDS)
-    if not outcome:
-        _stop_chart_helper()                # ends the wait above and releases kaleido's lock
-        worker.join(5)
-        raise TimeoutError(f"The chart was not drawn within {CHART_TIMEOUT_SECONDS} s")
-    if outcome[0] is not None:
-        raise outcome[0]
+            worker.communicate(fig.to_json().encode("utf-8"), timeout=CHART_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise TimeoutError(f"The chart was not drawn within {CHART_TIMEOUT_SECONDS} s") from None
+        finally:
+            _end_with_helpers(worker)
+        if worker.returncode:
+            errors.seek(0)
+            lines = errors.read().decode("utf-8", "replace").strip().splitlines()
+            raise RuntimeError(lines[-1][:300] if lines else f"chart process ended with {worker.returncode}")
 
 
-def _stop_chart_helper():
-    try:
-        import subprocess
-        import plotly.io as pio
-        process = getattr(pio.kaleido.scope, "_proc", None)
-        if process is None or process.poll() is not None:
-            return
-        if os.name == "nt":                 # the helper is started through a .cmd file, so end its children too
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=10)
-        else:
-            process.kill()
-    except Exception:
-        _log.warning("Stopping the chart helper failed", exc_info=True)
+def _end_with_helpers(worker):
+    """End the chart process and every process it started."""
+    if os.name == "nt":
+        if worker.poll() is None:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(worker.pid)], capture_output=True, timeout=10)
+    else:
+        try:
+            os.killpg(worker.pid, signal.SIGKILL)   # the whole group, also when the worker itself is gone
+        except ProcessLookupError:
+            pass
+    if worker.poll() is None:
+        worker.kill()
+    worker.wait(10)
 
 
 def _export_chart_to_temp_png(function_name, raw_data):

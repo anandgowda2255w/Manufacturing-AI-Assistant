@@ -122,23 +122,127 @@ def test_mcp_server_without_login_stays_on_this_computer():
     assert done.returncode != 0 and "only listens on this computer" in done.stderr
 
 
-def test_a_stuck_chart_does_not_freeze_the_report(monkeypatch):
-    import threading
-    import time
+STUCK_CHART = """
+import subprocess, sys, time
+helper = "import sys, time; time.sleep(4); open(sys.argv[1] + '.late', 'w').close()"
+subprocess.Popen([sys.executable, "-c", helper, sys.argv[1]])
+open(sys.argv[1] + ".started", "w").close()
+time.sleep(60)
+"""
+
+
+@pytest.fixture
+def chart(monkeypatch):
+    import plotly.graph_objects as go
     from dashboard import reports
+    figure = go.Figure(go.Bar(x=["M1", "M2"], y=[3, 4]))
+    monkeypatch.setattr(reports, "get_chart_figure", lambda name, data: figure)
+    return reports
 
-    release = threading.Event()
 
-    class Stuck:
-        calls = 0
+def test_a_stuck_chart_ends_with_its_helpers_and_the_next_one_works(chart, monkeypatch, tmp_path):
+    import time
+    script = tmp_path / "stuck.py"
+    script.write_text(STUCK_CHART, encoding="utf-8")
+    real, limit = chart._CHART_WORKER, chart.CHART_TIMEOUT_SECONDS
+    monkeypatch.setattr(chart, "_CHART_WORKER", script)
+    monkeypatch.setattr(chart, "CHART_TIMEOUT_SECONDS", 2)
+    paths = []
+    make = chart.tempfile.NamedTemporaryFile
 
-        def write_image(self, *args, **kwargs):
-            Stuck.calls += 1
-            release.wait(20)
+    def named(*args, **kwargs):
+        file = make(*args, dir=tmp_path, **kwargs)
+        paths.append(pathlib.Path(file.name))
+        return file
 
-    monkeypatch.setattr(reports, "CHART_TIMEOUT_SECONDS", 0.2)
-    monkeypatch.setattr(reports, "get_chart_figure", lambda name, data: Stuck())
-    monkeypatch.setattr(reports, "_stop_chart_helper", release.set)
+    monkeypatch.setattr(chart.tempfile, "NamedTemporaryFile", named)
     started = time.monotonic()
-    assert reports._export_chart_to_temp_png("x", {}) is None
-    assert time.monotonic() - started < 10 and Stuck.calls == 1
+    assert chart._export_chart_to_temp_png("x", {}) is None
+    assert time.monotonic() - started < 15 and len(paths) == 1          # one try: nobody waits twice
+    assert pathlib.Path(f"{paths[0]}.started").exists() and not paths[0].exists()
+    time.sleep(4)
+    assert not pathlib.Path(f"{paths[0]}.late").exists()                # the helper did not live on
+
+    monkeypatch.setattr(chart, "_CHART_WORKER", real)
+    monkeypatch.setattr(chart, "CHART_TIMEOUT_SECONDS", limit)
+    image = chart._export_chart_to_temp_png("x", {})
+    assert pathlib.Path(image).read_bytes().startswith(b"\x89PNG")
+
+
+def test_a_failed_chart_says_why(chart, monkeypatch, tmp_path, caplog):
+    script = tmp_path / "broken.py"
+    script.write_text("raise SystemExit('no renderer here')", encoding="utf-8")
+    monkeypatch.setattr(chart, "_CHART_WORKER", script)
+    assert chart._export_chart_to_temp_png("x", {}) is None
+    assert "no renderer here" in caplog.text
+
+
+def test_reports_can_be_exported_side_by_side(chart):
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(3) as pool:
+        images = list(pool.map(lambda _: chart._export_chart_to_temp_png("x", {}), range(3)))
+    for image in map(pathlib.Path, images):
+        assert image.read_bytes().startswith(b"\x89PNG")
+        image.unlink()
+
+
+def test_the_default_repository_can_look_up_machines():
+    """RequestBundledRepository is what a plain installation uses."""
+    from factory_data.request_bundles import RequestBundledRepository
+    from factory_data.window import TimeWindow
+    from datetime import datetime
+
+    class Inner:
+        settings = None
+        reads = 0
+
+        def get_machine(self, machine_id):
+            Inner.reads += 1
+            return f"config of {machine_id}"
+
+        def server_now(self):
+            return datetime.now()
+
+        def downtime_settings(self):
+            return ["Setup"]
+
+        def history_rows_exist(self, machine_id, w):
+            return True
+
+    repo = RequestBundledRepository(Inner())
+    assert [repo.get_machine("M1"), repo.get_machine("M1")] == ["config of M1"] * 2 and Inner.reads == 1
+    assert repo.downtime_settings() == ["Setup"] and repo.server_now()
+    assert repo.history_rows_exist("M1", TimeWindow(datetime(2026, 1, 1), datetime(2026, 1, 2)))
+
+
+class _NoDatabase:
+    def __getattr__(self, name):
+        raise AssertionError(f"an invalid request reached the data source: {name}")
+
+
+@pytest.mark.parametrize("path, target", [
+    ("/v1/factory/production-orders", {"machine_id": "M1"}),
+    ("/v1/factory/production-output", {"machine_ids": ["M1"]})])
+@pytest.mark.parametrize("start, end, limit, accepted", [
+    ("2025-01-01", "2026-01-01", None, True), ("2025-01-01", "2026-01-02", None, False),
+    ("2024-01-01", "2024-12-31", None, True), ("2024-02-29", "2025-02-28", None, True),
+    ("2026-02-01", "2026-01-01", None, False), ("2026-01-01", "2026-01-31", "30", False),
+    ("2026-01-01", "2026-01-30", "30", True), (None, None, None, True)])
+def test_order_routes_share_the_date_limits(monkeypatch, path, target, start, end, limit, accepted):
+    from fastapi.testclient import TestClient
+    import main
+    from backend import p2_routes
+    from backend.rest_auth import require_principal
+    if limit:
+        monkeypatch.setenv("MFGAI_MAX_REST_RANGE_DAYS", limit)
+    monkeypatch.setattr(p2_routes, "authorize_machine", lambda principal, machine: machine)
+    reached = []
+    monkeypatch.setattr(p2_routes, "_safe_call", lambda call: reached.append(call) or {"status": "SUCCESS"})
+    monkeypatch.setattr(p2_routes, "get_service", _NoDatabase)
+    monkeypatch.setitem(main.app.dependency_overrides, require_principal,
+                        lambda: security.Principal("user", "u", "u", "admin"))
+    dates = {"start_date": start, "end_date": end, "date_basis": "execution_start"} if start else {}
+    reply = TestClient(main.app, raise_server_exceptions=False).post(path, json={**target, **dates})
+    assert bool(reached) is accepted
+    if not accepted:
+        assert reply.status_code == 422

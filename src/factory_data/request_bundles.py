@@ -72,7 +72,8 @@ class RequestBundledRepository(AggregatedRepository):
         self._chunk = max(1, int(chunk_days))
         self._ttl = float(ttl_seconds)
         self._clock = clock
-        self._memo: "OrderedDict[tuple, tuple]" = OrderedDict()
+        # not "_memo": that is the parent's method, which every machine lookup calls
+        self._window_memo: "OrderedDict[tuple, tuple]" = OrderedDict()
         self._memo_lock = threading.Lock()
         self._compute_locks: Dict[tuple, threading.Lock] = {}
 
@@ -97,14 +98,14 @@ class RequestBundledRepository(AggregatedRepository):
         key = (m.machine_id, w.start, w.end, self._bundle_key(m))
         now = self._clock()
         with self._memo_lock:
-            hit = self._memo.get(key)
+            hit = self._window_memo.get(key)
             if hit is not None and now - hit[0] <= self._ttl:
-                self._memo.move_to_end(key)
+                self._window_memo.move_to_end(key)
                 return hit[1]
             lock = self._compute_locks.setdefault(key, threading.Lock())
         with lock:                                   # concurrent callers of the same window wait, not recompute
             with self._memo_lock:
-                hit = self._memo.get(key)
+                hit = self._window_memo.get(key)
                 if hit is not None and self._clock() - hit[0] <= self._ttl:
                     return hit[1]
             out: Dict = {}
@@ -112,10 +113,10 @@ class RequestBundledRepository(AggregatedRepository):
                 out.update(self._inner.view_day_bundles(m, days[i:i + self._chunk], w.start, w.end))
             bundles = [out.get(d, []) for d in sorted(out)]
             with self._memo_lock:
-                self._memo[key] = (self._clock(), bundles)
-                self._memo.move_to_end(key)
-                while len(self._memo) > MEMO_MAX_ENTRIES:
-                    self._memo.popitem(last=False)
+                self._window_memo[key] = (self._clock(), bundles)
+                self._window_memo.move_to_end(key)
+                while len(self._window_memo) > MEMO_MAX_ENTRIES:
+                    self._window_memo.popitem(last=False)
                 self._compute_locks.pop(key, None)
             return bundles
 

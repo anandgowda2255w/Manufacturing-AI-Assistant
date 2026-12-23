@@ -25,7 +25,9 @@ def admin():
     conn.autocommit = True
     cur = conn.cursor()
     cur.execute("SET search_path TO mfgai_it")
+    undo = fx.accept_test_database()
     yield cur
+    undo()
     conn.close()
 
 

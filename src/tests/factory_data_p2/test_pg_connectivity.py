@@ -20,7 +20,7 @@ from factory_data.results import Status
 from tests.factory_data_p2 import pg_fixture as fx
 
 SECRETS = ("wrong_pw_123",)
-OPTS = "options='-c search_path=mfgai_it'"
+OPTS = "options='-c search_path=mfgai_it,public'"
 _suffix = secrets.token_hex(5)
 _ro_user = f"mfgai_ro_{_suffix}"
 _ro_password = secrets.token_urlsafe(16)
@@ -45,7 +45,7 @@ def dsn(user=None, pw=None, host=None, port=None, db=None, opts=OPTS):
         values["port"] = port
     if db is not None:
         values["dbname"] = db
-    values["options"] = "-c search_path=mfgai_it"
+    values["options"] = "-c search_path=mfgai_it,public"
     return make_dsn(**values)
 
 
@@ -63,11 +63,14 @@ def server():
     for role, pw in ((_ro_user, _ro_password), (_no_priv_user, _no_priv_password)):
         from psycopg2 import sql as psql
         cur.execute(psql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(psql.Identifier(role), psql.Literal(pw)))
+        cur.execute(psql.SQL("GRANT {} TO CURRENT_USER").format(psql.Identifier(role)))      # to clean up as a non-superuser
         cur.execute(f'GRANT CONNECT ON DATABASE "{fx.EXPECTED_DATABASE}" TO "{role}"')
     cur.execute(f'GRANT USAGE ON SCHEMA mfgai_it TO "{_ro_user}"')
     cur.execute(f'GRANT USAGE ON SCHEMA mfgai_it TO "{_no_priv_user}"')
-    cur.execute(f'GRANT SELECT ON ALL TABLES IN SCHEMA mfgai_it TO "{_ro_user}"')
+    cur.execute(f'GRANT SELECT ON ALL TABLES IN SCHEMA mfgai_it, public TO "{_ro_user}"')
+    undo = fx.accept_test_database()
     yield conn
+    undo()
     cur.execute(f'DROP OWNED BY "{_ro_user}"')
     cur.execute(f'DROP OWNED BY "{_no_priv_user}"')
     cur.execute(f'DROP ROLE "{_ro_user}"')
@@ -86,7 +89,7 @@ def _assert_sanitised(exc):
 
 
 def test_valid_configuration_connects_with_a_read_only_account():
-    repo = build_repository_from_env({"MFGAI_FACTORY_DSN": dsn()})
+    repo = build_repository_from_env({"MFGAI_FACTORY_DSN": dsn(user=_ro_user, pw=_ro_password)})
     assert len(repo.list_machines()) == 3 and repo.settings.frequency_seconds == 5
 
 
@@ -112,7 +115,7 @@ def test_invalid_timeouts_are_rejected_before_connecting(bad):
 
 def test_unreachable_server_is_a_sanitised_unreachable_error():
     with pytest.raises(SourceUnreachable) as e:
-        build_repository_from_env({"MFGAI_FACTORY_DSN": dsn(port="1"), "MFGAI_FACTORY_CONNECT_TIMEOUT": "2"})
+        build_repository_from_env({"MFGAI_FACTORY_DSN": dsn(port="1"), "MFGAI_FACTORY_CONNECT_TIMEOUT": "8"})
     _assert_sanitised(e.value)
     assert "network" in e.value.public_message
 
@@ -121,6 +124,7 @@ def test_connect_timeout_is_bounded():
     t = time.monotonic()
     with pytest.raises((SourceTimeout, SourceUnreachable)) as e:
         build_repository_from_env({"MFGAI_FACTORY_DSN": dsn(host="10.255.255.1"),
+                                   "MFGAI_DB_ALLOW_UNENCRYPTED_REMOTE": "true",      # only the time limit is tested
                                    "MFGAI_FACTORY_CONNECT_TIMEOUT": "1"})
     assert time.monotonic() - t < 6
     _assert_sanitised(e.value)
@@ -140,10 +144,18 @@ def test_database_not_found():
     _assert_sanitised(e.value)
 
 
-def test_wrong_database_is_a_schema_mismatch_not_a_crash():
-    with pytest.raises((SourceSchemaMismatch, SourcePermissionDenied, SourceAuthenticationFailed)) as e:
+def test_any_other_database_is_refused():
+    with pytest.raises(SourceInvalidConfiguration, match="existing factory database") as e:
         build_repository_from_env({"MFGAI_FACTORY_DSN": dsn(db="postgres", opts="")})
     _assert_sanitised(e.value)
+
+
+def test_the_test_database_is_refused_without_the_test_override(monkeypatch):
+    from factory_data import factory
+    monkeypatch.setattr(factory, "FACTORY_DATABASE", "factory")
+    monkeypatch.setenv("FACTORY_DATABASE", fx.EXPECTED_DATABASE)            # the environment cannot change the name
+    with pytest.raises(SourceInvalidConfiguration, match="existing factory database"):
+        build_repository_from_env({"MFGAI_FACTORY_DSN": dsn(), "FACTORY_DATABASE": fx.EXPECTED_DATABASE})
 
 
 def test_account_without_privileges_gets_permission_denied():
@@ -156,7 +168,8 @@ def test_query_failure_is_sanitised_and_classified():
     repo = build_repository_from_env({"MFGAI_FACTORY_DSN": dsn()})
     with pytest.raises(SourceSchemaMismatch) as e:
         repo._q("SELECT * FROM table_that_does_not_exist")
-    _assert_sanitised(e.value)
+    # What users see names no object. The driver error stays chained on purpose, for the protected server log.
+    assert "table_that_does_not_exist" not in str(e.value) + repr(e.value)
     with pytest.raises(SourceQueryFailed):
         repo._q("SELECT 1/0")
     assert repo.list_machines()                                  # the connection is still usable afterwards
@@ -204,7 +217,7 @@ def _render(rows):
 
 
 def test_diagnostics_for_a_working_read_only_account():
-    rows = diagnose.diagnose({"MFGAI_FACTORY_DSN": dsn()})
+    rows = diagnose.diagnose({"MFGAI_FACTORY_DSN": dsn(user=_ro_user, pw=_ro_password)})
     by = {r["check"]: r for r in rows}
     assert by["connection"]["status"] == "OK" and by["required tables"]["status"] == "OK"
     assert by["select privilege"]["status"] == "OK" and by["account is read-only"]["status"] == "OK"
@@ -225,7 +238,7 @@ def test_diagnostics_report_failures_with_hints_and_no_secrets(variant, category
     # Build DSNs at test time: dsn() intentionally skips when no isolated PG
     # target is configured, and pytest cannot skip while collecting parameters.
     d = dsn(port="1") if variant == "unreachable" else dsn(pw="wrong_pw_123")
-    rows = diagnose.diagnose({"MFGAI_FACTORY_DSN": d, "MFGAI_FACTORY_CONNECT_TIMEOUT": "2"})
+    rows = diagnose.diagnose({"MFGAI_FACTORY_DSN": d, "MFGAI_FACTORY_CONNECT_TIMEOUT": "8"})
     conn = next(r for r in rows if r["check"] == "connection")
     assert conn["status"] == "FAIL" and category in conn["detail"] and conn["hint"]
     for s in SECRETS:

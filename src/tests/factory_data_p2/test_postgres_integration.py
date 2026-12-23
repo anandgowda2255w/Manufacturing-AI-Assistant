@@ -86,10 +86,33 @@ def test_multi_day_window_unions_both_views_and_flags_missing_third(repo):
     assert production.get_production(repo, "M-001", w2).data["part_count"] == 3
     w3 = TimeWindow(datetime(2026, 10, 1, 20), datetime(2026, 10, 3, 4))
     r = production.get_production(repo, "M-001", w3)
-    assert r.status == Status.PARTIAL and r.reason_code == "DAILY_VIEW_MISSING"
+    # Day 3 has no view, so FactoryDB's view SELECT runs over the raw history instead: day 2 still gives 8 - 5 = 3.
+    # Days 1 (after 20:00) and 3 have no records at all: reported as uncovered, never as zero production.
+    assert r.status == Status.PARTIAL and r.reason_code == "HISTORICAL_DATES_WITHOUT_RECORDS"
+    assert r.data["part_count"] == 3 and any("CreateMachineView" in w for w in r.warnings)
 
 
-def test_missing_view_with_history_is_unavailable_and_without_history_is_no_data(repo):
+def test_a_missing_view_is_rebuilt_from_history_hand_calculated(repo):
+    # Four samples 5 s apart, all working, counter 10, 10, 12, 13: 0 + 2 + 1 = 3 parts in 4 x 5 = 20 s
+    cur = repo._conn.cursor()
+    cur.executemany("INSERT INTO machinerealtimehistory(timestamp1, machineid, status, alarmcode, mainprogramname, "
+                    "currentpartcounttotal) VALUES (%s,'M-003','11','NA','P9',%s)",
+                    [(datetime(2026, 10, 4, 6, 0, 5 * i), c) for i, c in enumerate(("10", "10", "12", "13"))])
+    repo._conn.commit()
+    w = TimeWindow(datetime(2026, 10, 4, 6), datetime(2026, 10, 4, 7))
+    try:
+        assert repo.existing_views("M-003", [date(2026, 10, 4)]) == []
+        r = production.get_production(repo, "M-003", w)
+        assert r.status == Status.SUCCESS and r.data["part_count"] == 3
+        assert {p["program"]: p["part_count"] for p in r.data["by_program"]} == {"P9": 3}
+        d = repo.counter_diagnostics(repo.get_machine("M-003"), w)
+        assert d.sampled_seconds == 20 and d.negative_intervals == d.jump_intervals == 0
+    finally:
+        cur.execute("DELETE FROM machinerealtimehistory WHERE machineid='M-003' AND timestamp1 >= '2026-10-04'")
+        repo._conn.commit()
+
+
+def test_history_without_counters_is_never_zero_production(repo):
     w_none = TimeWindow(datetime(2026, 10, 3, 6), datetime(2026, 10, 3, 14))      # no view, no history
     assert production.get_production(repo, "M-001", w_none).status == Status.NO_DATA
     w_hist = TimeWindow(datetime(2026, 10, 1, 13), datetime(2026, 10, 1, 14))     # history rows at 13:00/13:30
@@ -97,7 +120,8 @@ def test_missing_view_with_history_is_unavailable_and_without_history_is_no_data
     cur.execute("ALTER TABLE m_001_20261001 RENAME TO m_001_20261001_x"); repo._conn.commit()
     try:
         r = production.get_production(repo, "M-001", w_hist)
-        assert r.status == Status.UNAVAILABLE and r.reason_code == "DAILY_VIEW_NOT_MATERIALISED"
+        assert r.status == Status.PARTIAL and r.reason_code == "COUNTER_READINGS_MISSING"
+        assert r.data["part_count"] is None
     finally:
         cur = repo._conn.cursor()
         cur.execute("ALTER TABLE m_001_20261001_x RENAME TO m_001_20261001"); repo._conn.commit()
@@ -154,9 +178,10 @@ def test_type_one_alarm_records_use_factory_data_status_13_row_count(repo):
     d = r.data
     assert r.status == Status.SUCCESS and d["status_source"] == "status"
     # FactoryDB type-1 counts each daily-view status-13 row. orgstatus-only 103 rows do not count;
-    # 102 remains hidden by MFGAI's existing alarmsettings filter.
+    # The day-1 view holds two status-13 rows, both code 101; the ignored code 102 is only in the raw history,
+    # which type 1 does not count, so nothing is hidden here.
     assert [(e["alarm_code"], e["samples"]) for e in d["events"]] == [("101", 1), ("101", 1)]
-    assert d["alarm_count"] == 2 and d["ignored_episode_count"] == 1 and d["source_table"] == "machinerealtimehistory"
+    assert d["alarm_count"] == 2 and d["ignored_episode_count"] == 0 and d["source_table"] == "machinerealtimehistory"
     assert d["events"][0]["description"] == "Spindle overload" and d["events"][0]["duration_seconds"] == 5
 
 
@@ -242,11 +267,15 @@ def test_status_breakdown(repo):
 def test_history_type_2_raw_data_paths(repo):
     m = repo.get_machine("M-002"); w = TimeWindow(datetime(2026, 10, 1, 6), datetime(2026, 10, 1, 6, 1))
     tpc = repo.time_and_part_count(m, w)
-    assert (tpc.tpt, tpc.tct, tpc.tot, tpc.tpct) == (20, 3, 4, 2)              # 'B' row excluded
-    assert repo.status_seconds(m, w, "12") == 2 and repo.status_seconds(m, w, "13") == 1
+    # Millisecond counters, max - min over the eight rows before the 'B' row (06:00:00 to 06:00:35):
+    # power 1035000 - 1000000 = 35 s, cutting 103000 - 100000 = 3 s, operation 504000 - 500000 = 4 s, parts 12 - 10
+    assert (tpc.tpt, tpc.tct, tpc.tot, tpc.tpct) == (35, 3, 4, 2)
+    # rows x devicerawdatasettings frequency (1 s): two idle rows, four alarm rows
+    assert repo.status_seconds(m, w, "12") == 2 and repo.status_seconds(m, w, "13") == 4
     assert repo.downtime_seconds_by_code(m, w) == {"2": 2}
     a = alarms.get_alarm_history(repo, "M-002", w)
-    assert a.data["alarm_count"] == 1 and a.data["events"][0]["alarm_code"] == "101"
+    # 101, 101, (102 ignored), 101 -> two groups of code 101, as in the raw-data alarm test above
+    assert a.data["alarm_count"] == 2 and {e["alarm_code"] for e in a.data["events"]} == {"101"}
 
 
 def test_time_calculation_type_3_uses_delta_columns_with_factory_data_threshold_quirk(repo):

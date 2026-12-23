@@ -71,6 +71,11 @@ def live_mode(env: Optional[Mapping[str, str]] = None) -> str:
     return mode
 
 
+# The only database the application may read. Deliberately not an environment setting: the integration tests
+# replace this name in code, and only for their own verified test database.
+FACTORY_DATABASE = "factory"
+
+
 def _connector(env: Mapping[str, str]) -> Callable:
     dsn = env.get("MFGAI_FACTORY_DSN")
     if not dsn or not dsn.strip():
@@ -89,7 +94,7 @@ def _connector(env: Mapping[str, str]) -> Callable:
             with conn.cursor() as cur:
                 cur.execute("SELECT current_database()")
                 identity = cur.fetchone()
-                if not identity or str(identity[0]).casefold() != "factory":
+                if not identity or str(identity[0]).casefold() != FACTORY_DATABASE:
                     raise SourceInvalidConfiguration("MFGAI_FACTORY_DSN must target the existing factory database.")
                 connection_policy.check_role(cur, dsn, env, "MFGAI_FACTORY")
                 cur.execute("SET statement_timeout = %s", (stmt_ms,))

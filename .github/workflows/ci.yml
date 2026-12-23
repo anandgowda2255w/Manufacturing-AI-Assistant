@@ -16,3 +16,31 @@ jobs:
       - run: pip install -r src/requirements.txt
       - run: python -m pytest -q -n auto
         working-directory: src
+  database:
+    # Synthetic rows in a throw-away PostgreSQL. The tests refuse any database not named here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-admin
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-retries 20
+    env:
+      MFGAI_TEST_PG_DATABASE: mfgai_test
+      MFGAI_TEST_PG_DSN: host=127.0.0.1 port=5432 dbname=mfgai_test user=mfgai_tester password=ci-tester
+      MFGAI_TEST_PG_ALLOW_ROLE_DDL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -r src/requirements.txt
+      - name: Create a non-superuser and its test database
+        run: |
+          export PGPASSWORD=ci-admin
+          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE mfgai_tester LOGIN CREATEROLE PASSWORD 'ci-tester'"
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE mfgai_test OWNER mfgai_tester"
+      # One at a time: these tests share the database
+      - run: python -m pytest -q -rs tests/factory_data_p2
+        working-directory: src
