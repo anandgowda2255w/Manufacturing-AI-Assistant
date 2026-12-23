@@ -15,6 +15,7 @@ import psycopg2
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Iterable, List, Optional
 
 from factory_data import audit
@@ -54,10 +55,20 @@ class Principal:
 # or permissions are duplicated in MFGAI tables.
 
 
-# transient audit helpers
+# audit helpers
+DEFAULT_AUDIT_DIR = Path(__file__).resolve().parents[2] / "audit"
+
+
 def install_audit_sinks() -> None:
-    """Disable durable security/audit sinks per the web-chat persistence contract."""
-    audit.set_sinks()
+    """Save who signed in and which machines they asked about. Questions and answers are not recorded.
+
+    ``MFGAI_AUDIT_DIR`` sets the folder; ``off`` disables the trail, with a warning."""
+    folder = os.environ.get("MFGAI_AUDIT_DIR", "").strip()
+    if folder.casefold() == "off":
+        _log.warning("The audit trail is switched off (MFGAI_AUDIT_DIR=off): sign-ins and access are not recorded.")
+        audit.set_sinks()
+        return
+    audit.set_sinks(audit.FileAuditSink(folder or DEFAULT_AUDIT_DIR))
 
 
 install_audit_sinks()

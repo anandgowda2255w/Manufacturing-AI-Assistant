@@ -39,3 +39,6 @@ Thumbs.db
 .ruff_cache/
 
 *.env
+
+# Audit trail (names of people)
+/audit/

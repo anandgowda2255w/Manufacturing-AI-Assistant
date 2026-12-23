@@ -41,8 +41,11 @@ def test_env_example_contains_placeholders_not_secrets():
 
 def test_requirements_cover_the_runtime_and_test_imports():
     req = _read("requirements.txt").lower()
-    for pkg in ("psycopg2-binary", "cryptography>=42", "tzdata", "httpx", "streamlit>=1.52", "fastapi", "pydantic"):
-        assert pkg in req, pkg
+    pinned = dict(re.findall(r"^([a-z0-9-]+)==(\d+(?:\.\d+)*)", req, re.M))
+    for pkg in ("psycopg2-binary", "cryptography", "tzdata", "httpx", "streamlit", "fastapi", "pydantic"):
+        assert pkg in pinned, pkg
+    version = {pkg: tuple(int(n) for n in v.split(".")) for pkg, v in pinned.items()}
+    assert version["cryptography"] >= (42,) and version["streamlit"] >= (1, 52)
 
 
 def test_documentation_does_not_describe_removed_components_as_present():

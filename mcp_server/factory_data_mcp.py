@@ -674,6 +674,9 @@ def main() -> None:
             sys.exit("--auth needs --http and --public-url.")
         _run_auth(a.public_url, a.port)            # always binds 127.0.0.1; the tunnel is the only way in
     elif a.http:
+        if a.host not in ("127.0.0.1", "localhost", "::1"):
+            # without --auth anyone who can reach the port can read the factory data
+            sys.exit("--http without --auth has no login, so it only listens on this computer. Use --auth to share it.")
         mcp.run("streamable-http", host=a.host, port=a.port)
     else:
         mcp.run("stdio")

@@ -1,5 +1,6 @@
 """Streamlit login and user administration for the web chatbot."""
 from datetime import datetime, timezone
+import hashlib
 import os
 import secrets
 import uuid
@@ -61,7 +62,8 @@ def current_user():
 # A page reload (F5) starts a new Streamlit session. The signed-in tab keeps a random key in its page address
 # (?s=...), and this server process keeps that tab's sign-in and conversation under the key, so a reload brings
 # both back. Only in this process's memory: nothing is written to a database, a server restart signs everyone out,
-# and the same idle / maximum session limits apply. Signing out removes the key.
+# and the same idle / maximum session limits apply. Signing out removes the key. The key alone is not enough: it works
+# only from the browser and address that signed in, so a copied link or a logged address does not open the session.
 _SESSION_PARAM = "s"
 SIGN_IN_COVER_FLAG = "_cover_first_page"           # set at sign-in, used once by dashboard/app.py
 SESSION_EXPIRED_NOTE_KEY = "session_expired_note"
@@ -71,6 +73,27 @@ _NOT_RESTORED = ("is_processing", "stop_requested", "pending_run", "queued_query
 @st.cache_resource(show_spinner=False)
 def _session_store():
     return {}
+
+
+def _browser():
+    """What a reload of the same tab has in common with the sign-in. None outside a real browser (tests)."""
+    try:
+        agent = st.context.headers.get("User-Agent") or ""
+        forwarded = (st.context.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    except Exception:
+        return None
+    address = _client_address()
+    text = "\n".join((agent, forwarded, address if isinstance(address, str) else ""))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _purge_sessions(store):
+    """Forget sign-ins past the idle or maximum limit; nobody can restore them any more."""
+    now = datetime.now(timezone.utc).timestamp()
+    for key, entry in list(store.items()):
+        if (now - entry.get("last_activity", 0) >= SESSION_IDLE_SECONDS
+                or now - entry.get("login_at", 0) >= SESSION_MAX_SECONDS):
+            store.pop(key, None)
 
 
 def _page_key():
@@ -99,16 +122,21 @@ def remember_session():
         if name in st.session_state and name not in _NOT_RESTORED:
             value = st.session_state[name]
             snapshot[name] = list(value) if isinstance(value, list) else value
-    _session_store()[key] = snapshot
+    snapshot["_browser"] = _browser()
+    store = _session_store()
+    _purge_sessions(store)
+    store[key] = snapshot
 
 
 def _restore_session():
     """After a reload: the sign-in and conversation kept under the page-address key, if any."""
     key = _page_key()
     entry = _session_store().get(key) if key else None
-    if not entry:
+    if not entry or entry.get("_browser") != _browser():
         return False
     for name, value in entry.items():
+        if name == "_browser":
+            continue
         st.session_state[name] = list(value) if isinstance(value, list) else value
     st.session_state["_session_key"] = key
     return True

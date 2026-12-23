@@ -1,7 +1,16 @@
+import os
 from datetime import date
 from fastapi import HTTPException
 
 from backend.manufacturing_source import ManufacturingSourceUnavailable, get_service
+
+
+def max_range_days() -> int:
+    """Longest period one REST request may ask for (MFGAI_MAX_REST_RANGE_DAYS, default 366)."""
+    try:
+        return max(1, int(os.environ.get("MFGAI_MAX_REST_RANGE_DAYS", 366)))
+    except ValueError:
+        return 366
 
 
 def validate_date_range(start_date: date, end_date: date):
@@ -10,6 +19,8 @@ def validate_date_range(start_date: date, end_date: date):
             status_code=400,
             detail="Start date cannot be greater than end date"
         )
+    if (end_date - start_date).days + 1 > max_range_days():
+        raise HTTPException(status_code=400, detail=f"Ask for at most {max_range_days()} days at a time.")
 
 
 def validate_machine_exists(machine_id: str):

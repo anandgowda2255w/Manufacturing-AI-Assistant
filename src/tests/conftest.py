@@ -56,6 +56,7 @@ for _var in ("MFGAI_FACTORY_DSN", "MFGAI_LIVE_STATUS",
              "MFG_OPENAI_COMPAT_MODEL", "MFG_CUSTOM_PROVIDER"):
     os.environ[_var] = ""
 os.environ["MFGAI_ENV"] = "test"
+os.environ["MFGAI_AUDIT_DIR"] = "off"                    # tests never write to the real audit trail
 os.environ["MFGAI_AUTH_MODE"] = "factory"
 
 

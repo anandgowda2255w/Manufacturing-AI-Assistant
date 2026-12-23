@@ -2,17 +2,19 @@
 
 Every event has: kind, outcome, actor (who), correlation id, UTC timestamp and a small details dict. Secrets are
 never recorded: keys that look like credentials are removed and long values are truncated.
-No durable or log-backed sink is installed by default. Tests may inject an
+The application writes events to a file (``FileAuditSink``, installed by ``backend.security``). Tests may inject an
 in-memory sink when an assertion needs to inspect an event.
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol
 
 _SECRET_HINTS = ("password", "passwd", "secret", "token", "api_key", "apikey", "authorization", "dsn", "credential")
@@ -47,6 +49,30 @@ class LoggingAuditSink:
         _logger.info(json.dumps(asdict(event), sort_keys=True, default=str))
 
 
+class FileAuditSink:
+    """Appends one JSON line per event to ``audit-YYYY-MM-DD.jsonl`` (UTC day). The application never edits or
+    deletes these files: retention and backup belong to whoever runs the server."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        probe = self.folder / f".write-test-{os.getpid()}"
+        probe.touch()                       # an unwritable folder fails at start-up, not at the first event
+        probe.unlink()
+        self._write_lock = threading.Lock()
+
+    def record(self, event: AuditEvent) -> None:
+        line = json.dumps(asdict(event), sort_keys=True, default=str, ensure_ascii=False) + "\n"
+        path = self.folder / f"audit-{(event.timestamp or datetime.now(timezone.utc).isoformat())[:10]}.jsonl"
+        with self._write_lock:
+            # one unbuffered append per event, readable by the server's own account only (POSIX)
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+            try:
+                os.write(fd, line.encode("utf-8"))
+            finally:
+                os.close(fd)
+
+
 class MemoryAuditSink:
     """Collects events (used by tests and as a building block)."""
 
@@ -58,8 +84,7 @@ class MemoryAuditSink:
 
 
 _lock = threading.Lock()
-# Durable and log-backed audit trails are intentionally disabled in this
-# first version. Tests may inject a MemoryAuditSink for assertions.
+# Filled by backend.security.install_audit_sinks(). Tests may inject a MemoryAuditSink for assertions.
 _sinks: List[AuditSink] = []
 
 

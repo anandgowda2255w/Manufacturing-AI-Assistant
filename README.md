@@ -75,6 +75,16 @@ Run these from the repository root in PowerShell.
    uvicorn main:app
    ```
 
+## Running it for real users
+
+- Put the chatbot and the REST API behind an HTTPS proxy. Neither encrypts traffic by itself. The page address holds a session key (`?s=`); it works only from the browser and address that signed in, but keep it out of shared logs.
+- Run one server process for each. Sign-in limits and web sessions are kept in memory, so a restart signs everyone out.
+- Sign-ins and machine access are saved to `audit/audit-YYYY-MM-DD.jsonl`: who, which machine, when and the outcome, never the question or a password. `MFGAI_AUDIT_DIR` changes the folder. Back it up and decide how long to keep it.
+- Leave `MFGAI_ENV`, `MFGAI_AUTH_MODE` and `MFGAI_ALLOW_UNAUTHENTICATED_PIPELINE` unset.
+- User passwords are checked the way the factory system stores them: encrypted with a key, not hashed. Anyone holding `MFGAI_FACTORY_PASSWORD_KEY` and the user table can read them. Only the factory system can change this.
+- As in the factory system, an administrator or supervisor with no machine list sees every machine.
+- Service accounts for the REST API can sign in but see no machines yet; machine access for them is not implemented.
+
 ## Project structure
 
 | Folder | Contents |
@@ -94,7 +104,7 @@ Run these from the repository root in PowerShell.
 
 ```powershell
 cd src
-python -m pytest -q
+python -m pytest -q -n auto
 ```
 
 Tests that need a throw-away PostgreSQL test database are skipped unless one is configured. They never run against the live factory database.

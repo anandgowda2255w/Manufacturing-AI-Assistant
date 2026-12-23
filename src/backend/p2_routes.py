@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from backend.manufacturing_source import ManufacturingSourceUnavailable, get_service
 from backend.models import ManufacturingResultResponse
+from backend.validators import max_range_days
 from backend.rest_auth import authorize_machine, plant_scope
 from backend.security import Principal
 from backend.rest_auth import require_principal
@@ -57,6 +58,8 @@ class ProductionOutputRequest(BaseModel):
 def _period(start: date, end: date) -> TimeWindow:
     if end < start:
         raise HTTPException(status_code=422, detail="end_date must be on or after start_date.")
+    if (end - start).days + 1 > max_range_days():
+        raise HTTPException(status_code=422, detail=f"Ask for at most {max_range_days()} days at a time.")
     # Public dates are inclusive; FactoryDB windows use an exclusive end.
     return TimeWindow(datetime.combine(start, time.min), datetime.combine(end + timedelta(days=1), time.min))
 

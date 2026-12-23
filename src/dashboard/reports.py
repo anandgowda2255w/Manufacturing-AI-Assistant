@@ -17,8 +17,10 @@ belong in the exported report either.
 """
 
 import io
+import logging
 import os
 import tempfile
+import threading
 from datetime import datetime
 
 import pandas as pd
@@ -669,6 +671,48 @@ def _escape(text):
     return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+_log = logging.getLogger("mfgai.reports")
+CHART_TIMEOUT_SECONDS = 30
+
+
+def _write_png(fig, path):
+    """fig.write_image with a time limit. kaleido waits for its helper process without one, so a helper that
+    stops responding would freeze the export, and every later export too."""
+    outcome = []
+
+    def draw():
+        try:
+            fig.write_image(path, format="png", width=1000, height=560, scale=2)
+            outcome.append(None)
+        except Exception as exc:
+            outcome.append(exc)
+
+    worker = threading.Thread(target=draw, name="chart-export", daemon=True)
+    worker.start()
+    worker.join(CHART_TIMEOUT_SECONDS)
+    if not outcome:
+        _stop_chart_helper()                # ends the wait above and releases kaleido's lock
+        worker.join(5)
+        raise TimeoutError(f"The chart was not drawn within {CHART_TIMEOUT_SECONDS} s")
+    if outcome[0] is not None:
+        raise outcome[0]
+
+
+def _stop_chart_helper():
+    try:
+        import subprocess
+        import plotly.io as pio
+        process = getattr(pio.kaleido.scope, "_proc", None)
+        if process is None or process.poll() is not None:
+            return
+        if os.name == "nt":                 # the helper is started through a .cmd file, so end its children too
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=10)
+        else:
+            process.kill()
+    except Exception:
+        _log.warning("Stopping the chart helper failed", exc_info=True)
+
+
 def _export_chart_to_temp_png(function_name, raw_data):
     """
     Get the exact same chart figure the dashboard's Visualization tab
@@ -697,7 +741,7 @@ def _export_chart_to_temp_png(function_name, raw_data):
             tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
             tmp_path = tmp.name
             tmp.close()
-            fig.write_image(tmp_path, format="png", width=1000, height=560, scale=2)
+            _write_png(fig, tmp_path)
             return tmp_path
         except Exception as e:
             last_error = e
@@ -706,9 +750,12 @@ def _export_chart_to_temp_png(function_name, raw_data):
                     os.remove(tmp_path)
                 except OSError:
                     pass
+            if isinstance(e, TimeoutError):
+                break                       # do not make the user wait twice
 
     # both attempts failed (e.g. kaleido unavailable) - treat as "no
     # chart" so the PDF still generates cleanly without it
+    _log.error("Chart left out of the PDF report: %s: %s", type(last_error).__name__, last_error)
     return None
 
 

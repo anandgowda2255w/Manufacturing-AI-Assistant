@@ -126,7 +126,8 @@ def test_connect_timeout_is_bounded():
     _assert_sanitised(e.value)
 
 
-@pytest.mark.parametrize("user,pw", [(_ro_user, "wrong_pw_123"), ("mfgai_missing_" + _suffix, "wrong_pw_123")])
+@pytest.mark.parametrize("user,pw", [(_ro_user, "wrong_pw_123"), ("mfgai_missing_" + _suffix, "wrong_pw_123")],
+                         ids=["wrong-password", "missing-user"])     # stable names, so the suite can run in parallel
 def test_authentication_failure(user, pw):
     with pytest.raises(SourceAuthenticationFailed) as e:
         build_repository_from_env({"MFGAI_FACTORY_DSN": dsn(user=user, pw=pw)})

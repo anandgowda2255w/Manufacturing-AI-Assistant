@@ -4,8 +4,9 @@ Sign-in attempts are limited in front of ``backend.auth.authenticate_user``:
 
 * ``MFGAI_LOGIN_MAX_FAILURES`` failed attempts (default 5) for the same user id within
   ``MFGAI_LOGIN_WINDOW_SECONDS`` (default 900) lock that user id for
-  ``MFGAI_LOGIN_LOCKOUT_SECONDS`` (default 900). When a client address is known, the same limit
-  is applied per address as well, so one client cannot spray many user ids.
+  ``MFGAI_LOGIN_LOCKOUT_SECONDS`` (default 900). When a client address is known, a
+  higher limit (``MFGAI_LOGIN_MAX_CLIENT_FAILURES``, default 50) applies per address, so one client cannot spray
+  many user ids, while people sharing one office or proxy address do not lock each other out.
 * A locked attempt is refused before the password is checked, so it cannot be used to probe
   passwords; the response is the same whether or not the user id exists.
 * A successful login clears the user id's failure history.
@@ -41,9 +42,12 @@ def _env_int(name: str, default: int, lo: int, hi: int) -> int:
 
 
 class LoginThrottle:
+    MAX_TRACKED = 10_000                    # user ids come from the caller, so memory needs a ceiling
+
     def __init__(self, max_failures: int, window_seconds: int, lockout_seconds: int,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, max_client_failures: Optional[int] = None):
         self.max_failures = max_failures
+        self.max_client_failures = max_client_failures or max_failures
         self.window_seconds = window_seconds
         self.lockout_seconds = lockout_seconds
         self._clock = clock
@@ -55,7 +59,8 @@ class LoginThrottle:
     def from_env(cls) -> "LoginThrottle":
         return cls(_env_int("MFGAI_LOGIN_MAX_FAILURES", 5, 1, 100),
                    _env_int("MFGAI_LOGIN_WINDOW_SECONDS", 900, 60, 86400),
-                   _env_int("MFGAI_LOGIN_LOCKOUT_SECONDS", 900, 60, 86400))
+                   _env_int("MFGAI_LOGIN_LOCKOUT_SECONDS", 900, 60, 86400),
+                   max_client_failures=_env_int("MFGAI_LOGIN_MAX_CLIENT_FAILURES", 50, 1, 10_000))
 
     def _remaining(self, key: str, now: float) -> float:
         until = self._locked_until.get(key)
@@ -74,15 +79,27 @@ class LoginThrottle:
         if remaining > 0:
             raise LoginLocked(int(remaining) + 1)
 
+    def _purge(self, now: float) -> None:
+        """Drop finished lockouts and old failures; past the ceiling, also the oldest unlocked entries."""
+        for key in [k for k, until in self._locked_until.items() if until <= now]:
+            del self._locked_until[key]
+        for key in [k for k, h in self._failures.items() if not h or now - h[-1] > self.window_seconds]:
+            del self._failures[key]
+        for key in sorted(self._failures, key=lambda k: self._failures[k][-1])[:-self.MAX_TRACKED // 2]:
+            del self._failures[key]
+
     def record_failure(self, *keys: str) -> None:
         now = self._clock()
         with self._lock:
+            if len(self._failures) + len(self._locked_until) >= self.MAX_TRACKED:
+                self._purge(now)
             for key in (k for k in keys if k):
                 history = self._failures.setdefault(key, deque())
                 history.append(now)
                 while history and now - history[0] > self.window_seconds:
                     history.popleft()
-                if len(history) >= self.max_failures:
+                limit = self.max_client_failures if key.startswith("client:") else self.max_failures
+                if len(history) >= limit:
                     self._locked_until[key] = now + self.lockout_seconds
                     history.clear()
 
